@@ -54,8 +54,15 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
 .done.show{display:block}
 .done p{margin:6px 0 0;color:var(--soft)}
 .done a{display:inline-flex;align-items:center;justify-content:center;margin-top:16px;min-height:52px;padding:0 24px;border-radius:14px;background:var(--green);color:#fff;font-weight:700;text-decoration:none}
-.done a.quiet{background:none;border:1px solid var(--line);color:var(--ink);font-weight:600}
 .send:disabled{opacity:.7;cursor:wait}
+.done .quote{font:italic 600 20px/1.4 "Playfair Display",Georgia,serif;color:var(--ink);max-width:420px;margin:10px auto 0}
+.done .note{margin-top:12px;color:var(--gold);font-weight:600}
+.done .note:empty{display:none}
+.done [hidden]{display:none}
+.music{position:fixed;right:64px;bottom:64px;z-index:3;width:52px;height:52px;border-radius:50%;border:2px solid var(--gold);background:#0b1533;color:var(--gold);display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+.music[aria-pressed=true]{background:var(--gold);color:#0b1533}
+.music svg{width:24px;height:24px}
+@media(max-width:600px){.music{right:48px;bottom:48px}}
 .done .alt{font-size:14px;margin-top:12px}
 .link{background:none;border:0;color:var(--gold);font:600 15px Inter,system-ui,sans-serif;text-decoration:underline;cursor:pointer;margin-top:14px;min-height:44px}
 .foot{margin-top:28px;color:var(--gold);font-weight:600}
@@ -90,6 +97,9 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
   <g id="fOrn"></g>
   <g id="fBows"></g>
 </svg>
+<button class="music" id="music" type="button" aria-pressed="false" aria-label="Play Jingle Bells">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+</button>
 <main>
 
   <p class="kicker">You're invited</p>
@@ -222,9 +232,10 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
 
     <div class="done" id="done" aria-live="polite">
       <h2 id="doneTitle" tabindex="-1">Almost done!</h2>
-      <p id="doneMsg"></p>
+      <p id="doneMsg" class="quote"></p>
+      <p id="doneNote" class="note"></p>
       <a id="wa" href="#" rel="noopener">Send on WhatsApp</a>
-      <p class="alt">Or message Ayesha at <span style="white-space:nowrap">+971 56 426 4596</span></p>
+      <p class="alt" id="alt">Or message Ayesha at <span style="white-space:nowrap">+971 56 426 4596</span></p>
       <button type="button" class="link" id="edit">Change my answer</button>
     </div>
   </section>
@@ -316,6 +327,48 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
   };
   const frameRO = new ResizeObserver(drawFrame); frameRO.observe(fr);
 
+
+  // Music box "Jingle Bells" (public-domain tune), played with Web Audio
+  const N = { C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, C4: 261.63, G3: 196, F3: 174.61 };
+  const tune = [
+    ['E5',1],['E5',1],['E5',2],['E5',1],['E5',1],['E5',2],['E5',1],['G5',1],['C5',1.5],['D5',.5],['E5',4],
+    ['F5',1],['F5',1],['F5',1.5],['F5',.5],['F5',1],['E5',1],['E5',1],['E5',.5],['E5',.5],['E5',1],['D5',1],['D5',1],['E5',1],['D5',2],['G5',2],
+    ['E5',1],['E5',1],['E5',2],['E5',1],['E5',1],['E5',2],['E5',1],['G5',1],['C5',1.5],['D5',.5],['E5',4],
+    ['F5',1],['F5',1],['F5',1.5],['F5',.5],['F5',1],['E5',1],['E5',1],['E5',.5],['E5',.5],['G5',1],['G5',1],['F5',1],['D5',1],['C5',4]
+  ];
+  const bass = ['C4','C4','C4','C4','F3','C4','G3','G3','C4','C4','C4','C4','F3','C4','G3','C4'];
+  const BEAT = 0.4;
+  let actx = null, playing = false, loopTimer = null;
+  const tone = (f, t, d, vol) => {
+    const o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain();
+    o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = f; o2.frequency.value = f * 2;
+    const g2 = actx.createGain(); g2.gain.value = .15;
+    o.connect(g); o2.connect(g2); g2.connect(g); g.connect(actx.destination);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(.6, d * 1.4));
+    o.start(t); o2.start(t); o.stop(t + d * 1.5 + .1); o2.stop(t + d * 1.5 + .1);
+  };
+  const playOnce = () => {
+    let t = actx.currentTime + 0.1, beat = 0;
+    for (const [n, b] of tune) { tone(N[n], t + beat * BEAT, b * BEAT, .18); beat += b; }
+    bass.forEach((n, i) => tone(N[n], t + i * 4 * BEAT, 2 * BEAT, .07));
+    loopTimer = setTimeout(() => { if (playing) playOnce(); }, (beat * BEAT + 1.2) * 1000);
+  };
+  $('music').addEventListener('click', async () => {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!playing) {
+        await actx.resume(); playing = true; playOnce();
+      } else {
+        playing = false; clearTimeout(loopTimer); await actx.suspend();
+        actx.close(); actx = null;
+      }
+      $('music').setAttribute('aria-pressed', String(playing));
+      $('music').setAttribute('aria-label', playing ? 'Stop music' : 'Play Jingle Bells');
+    } catch (e) { $('music').hidden = true; }
+  });
+
   const NAMES = ['Awashi', 'Toosha', 'Waffles', 'Lolo', 'Hanooda', 'Saroona'];
   const MEALS = ['Big Mac', 'Quarter Pounder with Cheese', 'McChicken', 'McCrispy', 'Spicy McCrispy', 'McCrispy Deluxe', '9-piece Chicken McNuggets'];
   const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -323,15 +376,15 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
   $('meal').insertAdjacentHTML('beforeend', MEALS.map(m => `<option value="${esc(m)}">Home Alone Meal · ${esc(m)}</option>`).join(''));
 
   try {
-    const saved = JSON.parse(localStorage.getItem('ha-rsvp') || 'null');
-    if (saved) {
-      if (NAMES.includes(saved.name)) $('name').value = saved.name;
-      if (MEALS.includes(saved.meal)) $('meal').value = saved.meal;
-      $('note').value = saved.note || '';
+    const prev = JSON.parse(localStorage.getItem('ha-rsvp') || 'null');
+    if (prev) {
+      if (NAMES.includes(prev.name)) $('name').value = prev.name;
+      if (MEALS.includes(prev.meal)) $('meal').value = prev.meal;
+      $('note').value = prev.note || '';
     }
   } catch (e) {}
 
-  // Paste your Google Apps Script web app URL here (ends in /exec)
+  // Your Google Apps Script web app URL (ends in /exec)
   const SHEET_URL = 'https://script.google.com/macros/s/AKfycbzhZ4_BhOaPp0O8zVFo2EuqKOXHXuhpjK4L8ieI0Kz-R5RLU0UvMr7sADVS9w84QOjnBw/exec';
   const sheetReady = /^https:\/\/script\.google\.com\/.+\/exec$/.test(SHEET_URL);
 
@@ -366,16 +419,16 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
     }
     if (saved) {
       $('doneTitle').textContent = "You're on the list!";
-      $('doneMsg').textContent = `Thanks, ${name}! Your ${meal} meal is saved. See you on Friday.`;
-      $('wa').textContent = 'Also tell Ayesha on WhatsApp';
-      $('wa').classList.add('quiet');
+      $('doneMsg').textContent = `Don't worry, ${name}, nobody's getting left behind this time. See you Friday!`;
+      $('doneNote').textContent = 'Ayesha has been notified.';
+      $('wa').hidden = true; $('alt').hidden = true;
     } else {
       $('doneTitle').textContent = 'Almost done!';
       $('doneMsg').textContent = sheetReady
         ? `Sorry ${name}, your RSVP didn't save. Tap below to send it on WhatsApp instead.`
         : `Yay, ${name}! You picked the ${meal} meal. Tap below to send your RSVP to Ayesha.`;
-      $('wa').textContent = 'Send on WhatsApp';
-      $('wa').classList.remove('quiet');
+      $('doneNote').textContent = '';
+      $('wa').hidden = false; $('alt').hidden = false;
     }
     $('form').style.display = 'none';
     $('done').classList.add('show');
