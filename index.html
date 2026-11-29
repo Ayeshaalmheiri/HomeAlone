@@ -59,6 +59,13 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
 .done .note{margin-top:12px;color:var(--gold);font-weight:600}
 .done .note:empty{display:none}
 .done [hidden]{display:none}
+.opener{position:fixed;inset:0;z-index:10;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 50% 40%,#1c2f63,#0b1533 70%);transition:opacity .6s,visibility .6s}
+.opener.gone{opacity:0;visibility:hidden}
+.opener-card{text-align:center;max-width:360px}
+.opener h2{margin:10px 0 0;font:italic 800 clamp(44px,12vw,64px)/1.05 "Playfair Display",Georgia,serif;color:#fff4dc;text-shadow:0 0 18px rgba(255,207,107,.45),0 2px 0 #7d1c17}
+.opener-sub{margin:12px 0 26px;color:var(--soft);font-size:17px}
+.opener .send{margin-top:0}
+.opener-hint{margin:14px 0 0;font-size:14px;color:var(--soft)}
 .music{position:fixed;right:64px;bottom:64px;z-index:3;width:52px;height:52px;border-radius:50%;border:2px solid var(--gold);background:#0b1533;color:var(--gold);display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4)}
 .music[aria-pressed=true]{background:var(--gold);color:#0b1533}
 .music svg{width:24px;height:24px}
@@ -97,7 +104,16 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
   <g id="fOrn"></g>
   <g id="fBows"></g>
 </svg>
-<button class="music" id="music" type="button" aria-pressed="false" aria-label="Play Jingle Bells">
+<div class="opener" id="opener" role="dialog" aria-modal="true" aria-labelledby="openTitle">
+  <div class="opener-card">
+    <p class="kicker">You're invited</p>
+    <h2 id="openTitle">Home Alone</h2>
+    <p class="opener-sub">McDonald's Night · Friday 4 December</p>
+    <button type="button" id="openBtn" class="send">Open your invitation</button>
+    <p class="opener-hint">Turn your sound on</p>
+  </div>
+</div>
+<button class="music" id="music" type="button" aria-pressed="false" aria-label="Play Carol of the Bells">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
 </button>
 <main>
@@ -328,46 +344,59 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
   const frameRO = new ResizeObserver(drawFrame); frameRO.observe(fr);
 
 
-  // Music box "Jingle Bells" (public-domain tune), played with Web Audio
-  const N = { C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, C4: 261.63, G3: 196, F3: 174.61 };
-  const tune = [
-    ['E5',1],['E5',1],['E5',2],['E5',1],['E5',1],['E5',2],['E5',1],['G5',1],['C5',1.5],['D5',.5],['E5',4],
-    ['F5',1],['F5',1],['F5',1.5],['F5',.5],['F5',1],['E5',1],['E5',1],['E5',.5],['E5',.5],['E5',1],['D5',1],['D5',1],['E5',1],['D5',2],['G5',2],
-    ['E5',1],['E5',1],['E5',2],['E5',1],['E5',1],['E5',2],['E5',1],['G5',1],['C5',1.5],['D5',.5],['E5',4],
-    ['F5',1],['F5',1],['F5',1.5],['F5',.5],['F5',1],['E5',1],['E5',1],['E5',.5],['E5',.5],['G5',1],['G5',1],['F5',1],['D5',1],['C5',4]
-  ];
-  const bass = ['C4','C4','C4','C4','F3','C4','G3','G3','C4','C4','C4','C4','F3','C4','G3','C4'];
-  const BEAT = 0.4;
+  // Music box "Carol of the Bells" (public-domain 1914 melody "Shchedryk"), played with Web Audio
+  const F = { D3:146.83, Eb3:155.56, F3:174.61, G3:196, G4:392, A4:440, Bb4:466.16, C5:523.25, D5:587.33 };
+  const BEAT = 0.3, BAR = 3;
+  const BASS = ['G3','F3','Eb3','D3'];
+  const events = [];
+  for (let bar = 0; bar < 16; bar++) {
+    const t0 = bar * BAR;
+    [['Bb4',0,1],['A4',1,.5],['Bb4',1.5,.5],['G4',2,1]].forEach(([n,o,d]) => events.push([F[n], t0 + o, d, bar < 8 ? .16 : .1]));
+    if (bar >= 8) [['D5',0,1],['C5',1,.5],['D5',1.5,.5],['Bb4',2,1]].forEach(([n,o,d]) => events.push([F[n], t0 + o, d, .15]));
+    if (bar >= 4) events.push([F[BASS[bar % 4]], t0, 3, .08]);
+  }
+  const LOOP = 16 * BAR;
   let actx = null, playing = false, loopTimer = null;
   const tone = (f, t, d, vol) => {
-    const o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain();
-    o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = f; o2.frequency.value = f * 2;
-    const g2 = actx.createGain(); g2.gain.value = .15;
+    const o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain(), g2 = actx.createGain();
+    o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = f; o2.frequency.value = f * 2; g2.gain.value = .15;
     o.connect(g); o2.connect(g2); g2.connect(g); g.connect(actx.destination);
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(.6, d * 1.4));
-    o.start(t); o2.start(t); o.stop(t + d * 1.5 + .1); o2.stop(t + d * 1.5 + .1);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(.5, d * BEAT * 1.6));
+    o.start(t); o2.start(t); o.stop(t + d * BEAT * 1.7 + .1); o2.stop(t + d * BEAT * 1.7 + .1);
   };
   const playOnce = () => {
-    let t = actx.currentTime + 0.1, beat = 0;
-    for (const [n, b] of tune) { tone(N[n], t + beat * BEAT, b * BEAT, .18); beat += b; }
-    bass.forEach((n, i) => tone(N[n], t + i * 4 * BEAT, 2 * BEAT, .07));
-    loopTimer = setTimeout(() => { if (playing) playOnce(); }, (beat * BEAT + 1.2) * 1000);
+    const t = actx.currentTime + 0.1;
+    for (const [f, b, d, v] of events) tone(f, t + b * BEAT, d, v);
+    loopTimer = setTimeout(() => { if (playing) playOnce(); }, LOOP * BEAT * 1000);
   };
-  $('music').addEventListener('click', async () => {
+  const setBtn = () => {
+    $('music').setAttribute('aria-pressed', String(playing));
+    $('music').setAttribute('aria-label', playing ? 'Stop music' : 'Play Carol of the Bells');
+  };
+  const startMusic = async () => {
+    if (playing) return;
     try {
       if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-      if (!playing) {
-        await actx.resume(); playing = true; playOnce();
-      } else {
-        playing = false; clearTimeout(loopTimer); await actx.suspend();
-        actx.close(); actx = null;
-      }
-      $('music').setAttribute('aria-pressed', String(playing));
-      $('music').setAttribute('aria-label', playing ? 'Stop music' : 'Play Jingle Bells');
+      await actx.resume(); playing = true; playOnce(); setBtn();
     } catch (e) { $('music').hidden = true; }
-  });
+  };
+  const stopMusic = async () => {
+    playing = false; clearTimeout(loopTimer); setBtn();
+    try { if (actx) { await actx.close(); actx = null; } } catch (e) {}
+  };
+  $('music').addEventListener('click', () => playing ? stopMusic() : startMusic());
+
+  // Browsers only allow sound after a tap, so the invitation opens with one
+  const opener = $('opener');
+  const openInvite = () => {
+    startMusic();
+    opener.classList.add('gone');
+    setTimeout(() => { opener.hidden = true; }, 600);
+  };
+  $('openBtn').addEventListener('click', openInvite);
+  $('openBtn').focus();
 
   const NAMES = ['Awashi', 'Toosha', 'Waffles', 'Lolo', 'Hanooda', 'Saroona'];
   const MEALS = ['Big Mac', 'Quarter Pounder with Cheese', 'McChicken', 'McCrispy', 'Spicy McCrispy', 'McCrispy Deluxe', '9-piece Chicken McNuggets'];
