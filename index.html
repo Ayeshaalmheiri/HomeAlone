@@ -439,7 +439,7 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
   $('openBtn').addEventListener('click', openInvite);
   $('openBtn').focus();
 
-  const NAMES = ['Awashi', 'Toosha', 'Waffles', 'Lolo', 'Hanooda', 'Saroona'];
+  const NAMES = ['Awashi', 'Toosha', 'Waffles', 'Lolo', 'Hanooda', 'Saroona', 'Reem'];
   const MEALS = ['Big Mac', 'Quarter Pounder with Cheese', 'McChicken', 'McCrispy', 'Spicy McCrispy', 'McCrispy Deluxe', '9-piece Chicken McNuggets'];
   const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   $('name').insertAdjacentHTML('beforeend', NAMES.map(n => `<option>${esc(n)}</option>`).join(''));
