@@ -350,9 +350,17 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
     if (sheetReady) {
       const btn = document.querySelector('.send');
       btn.disabled = true; btn.textContent = 'Sending…';
+      const body = new URLSearchParams({ name, meal, note });
       try {
-        await fetch(SHEET_URL, { method: 'POST', mode: 'no-cors', body: new URLSearchParams({ name, meal, note }) });
-        saved = true;
+        if (navigator.sendBeacon && navigator.sendBeacon(SHEET_URL, body)) {
+          saved = true;
+        } else {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 12000);
+          await fetch(SHEET_URL, { method: 'POST', mode: 'no-cors', body, signal: ctrl.signal });
+          clearTimeout(t);
+          saved = true;
+        }
       } catch (err) { saved = false; }
       btn.disabled = false; btn.textContent = 'Send my RSVP';
     }
