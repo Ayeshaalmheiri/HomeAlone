@@ -113,7 +113,7 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
     <p class="opener-hint">Turn your sound on</p>
   </div>
 </div>
-<button class="music" id="music" type="button" aria-pressed="false" aria-label="Play Carol of the Bells">
+<button class="music" id="music" type="button" aria-pressed="false" aria-label="Play Silent Night">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
 </button>
 <main>
@@ -344,47 +344,88 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible{out
   const frameRO = new ResizeObserver(drawFrame); frameRO.observe(fr);
 
 
-  // Music box "Carol of the Bells" (public-domain 1914 melody "Shchedryk"), played with Web Audio
-  const F = { D3:146.83, Eb3:155.56, F3:174.61, G3:196, G4:392, A4:440, Bb4:466.16, C5:523.25, D5:587.33 };
-  const BEAT = 0.3, BAR = 3;
-  const BASS = ['G3','F3','Eb3','D3'];
-  const events = [];
-  for (let bar = 0; bar < 16; bar++) {
-    const t0 = bar * BAR;
-    [['Bb4',0,1],['A4',1,.5],['Bb4',1.5,.5],['G4',2,1]].forEach(([n,o,d]) => events.push([F[n], t0 + o, d, bar < 8 ? .16 : .1]));
-    if (bar >= 8) [['D5',0,1],['C5',1,.5],['D5',1.5,.5],['Bb4',2,1]].forEach(([n,o,d]) => events.push([F[n], t0 + o, d, .15]));
-    if (bar >= 4) events.push([F[BASS[bar % 4]], t0, 3, .08]);
-  }
-  const LOOP = 16 * BAR;
-  let actx = null, playing = false, loopTimer = null;
-  const tone = (f, t, d, vol) => {
-    const o = actx.createOscillator(), o2 = actx.createOscillator(), g = actx.createGain(), g2 = actx.createGain();
-    o.type = 'sine'; o2.type = 'triangle'; o.frequency.value = f; o2.frequency.value = f * 2; g2.gain.value = .15;
-    o.connect(g); o2.connect(g2); g2.connect(g); g.connect(actx.destination);
+  // Soft, slow "Silent Night" (public-domain 1818 carol) on warm piano and pads, played with Web Audio
+  const P = { C4:261.63, D4:293.66, E4:329.63, F4:349.23, G4:392, A4:440, B4:493.88, C5:523.25, D5:587.33, E5:659.25, F5:698.46 };
+  const MEL = [
+    ['G4',3],['A4',1],['G4',2],['E4',6],['G4',3],['A4',1],['G4',2],['E4',6],
+    ['D5',4],['D5',2],['B4',6],['C5',4],['C5',2],['G4',6],
+    ['A4',4],['A4',2],['C5',3],['B4',1],['A4',2],['G4',3],['A4',1],['G4',2],['E4',6],
+    ['A4',4],['A4',2],['C5',3],['B4',1],['A4',2],['G4',3],['A4',1],['G4',2],['E4',6],
+    ['D5',4],['D5',2],['F5',3],['D5',1],['B4',2],['C5',6],['E5',6],
+    ['C5',3],['G4',1],['E4',2],['G4',3],['F4',1],['D4',2],['C4',12]
+  ];
+  const CH = { C:[130.81,196,329.63], F:[174.61,261.63,440], G:[196,293.66,493.88] };
+  const BARS = 'CCCCGGCCFFCCFFCCGGCCCGCC'.split('');
+  const EIGHTH = 0.45, BARLEN = 6 * EIGHTH, LOOP = BARS.length * BARLEN + 3;
+  let actx = null, master = null, bus = null, playing = false, loopTimer = null;
+  const setupAudio = () => {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    master = actx.createGain(); master.gain.value = 0.0001; master.connect(actx.destination);
+    const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200; lp.connect(master);
+    const verb = actx.createConvolver(), len = actx.sampleRate * 3.5, ir = actx.createBuffer(2, len, actx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    verb.buffer = ir;
+    const wet = actx.createGain(); wet.gain.value = 0.45; verb.connect(wet); wet.connect(lp);
+    bus = actx.createGain(); bus.connect(lp); bus.connect(verb);
+  };
+  const piano = (f, t, d) => {
+    const g = actx.createGain();
+    [[1, 'sine', .16], [2, 'sine', .035], [3, 'sine', .012]].forEach(([m, type, v]) => {
+      const o = actx.createOscillator(), og = actx.createGain();
+      o.type = type; o.frequency.value = f * m; og.gain.value = v; o.connect(og); og.connect(g);
+      o.start(t); o.stop(t + d + 2.5);
+    });
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(.5, d * BEAT * 1.6));
-    o.start(t); o2.start(t); o.stop(t + d * BEAT * 1.7 + .1); o2.stop(t + d * BEAT * 1.7 + .1);
+    g.gain.exponentialRampToValueAtTime(1, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d + 2.2);
+    g.connect(bus);
+  };
+  const pad = (freqs, t, d) => {
+    const g = actx.createGain(), f = actx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 800; f.connect(g); g.connect(bus);
+    freqs.forEach(fr => [-4, 4].forEach(det => {
+      const o = actx.createOscillator(); o.type = 'triangle'; o.frequency.value = fr; o.detune.value = det;
+      o.connect(f); o.start(t); o.stop(t + d + 2);
+    }));
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.035, t + 0.9);
+    g.gain.setValueAtTime(0.035, t + d);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d + 1.8);
   };
   const playOnce = () => {
-    const t = actx.currentTime + 0.1;
-    for (const [f, b, d, v] of events) tone(f, t + b * BEAT, d, v);
-    loopTimer = setTimeout(() => { if (playing) playOnce(); }, LOOP * BEAT * 1000);
+    const t = actx.currentTime + 0.2;
+    let pos = 0;
+    for (const [n, e] of MEL) { piano(P[n], t + pos * EIGHTH, e * EIGHTH); pos += e; }
+    BARS.forEach((c, i) => pad(CH[c], t + i * BARLEN, BARLEN));
+    loopTimer = setTimeout(() => { if (playing) playOnce(); }, LOOP * 1000);
   };
   const setBtn = () => {
     $('music').setAttribute('aria-pressed', String(playing));
-    $('music').setAttribute('aria-label', playing ? 'Stop music' : 'Play Carol of the Bells');
+    $('music').setAttribute('aria-label', playing ? 'Stop music' : 'Play Silent Night');
   };
   const startMusic = async () => {
     if (playing) return;
     try {
-      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-      await actx.resume(); playing = true; playOnce(); setBtn();
+      if (!actx) setupAudio();
+      await actx.resume(); playing = true;
+      master.gain.cancelScheduledValues(actx.currentTime);
+      master.gain.setValueAtTime(0.0001, actx.currentTime);
+      master.gain.exponentialRampToValueAtTime(0.8, actx.currentTime + 2.5);
+      playOnce(); setBtn();
     } catch (e) { $('music').hidden = true; }
   };
   const stopMusic = async () => {
     playing = false; clearTimeout(loopTimer); setBtn();
-    try { if (actx) { await actx.close(); actx = null; } } catch (e) {}
+    try {
+      if (actx) {
+        const c = actx; actx = null;
+        master.gain.cancelScheduledValues(c.currentTime);
+        master.gain.setValueAtTime(master.gain.value, c.currentTime);
+        master.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.8);
+        setTimeout(() => c.close(), 900);
+      }
+    } catch (e) {}
   };
   $('music').addEventListener('click', () => playing ? stopMusic() : startMusic());
 
